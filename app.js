@@ -438,9 +438,20 @@ function md(s) {
   }
   close(); return html;
 }
+const TOOL_LABEL = {
+  get_briefing: 'Dashboard summary', get_overview: 'Targets and funnel', get_campaign_metrics: 'Campaign metrics', get_recent_changes: 'Last 7 days',
+  query_data: 'Raw records', get_weekly_pacing: 'Weekly pacing', get_data_quality: 'Data quality', get_plan_2026: '2026 plan',
+  simulate_plan_change: 'What-if on 2026 plan', list_tasks: 'Task list', propose_task: 'Task drafted for approval', propose_budget_change: 'Budget change drafted for approval',
+};
+const toolLabel = n => TOOL_LABEL[n] || n.replace(/_/g, ' ');
+const modelLabel = m => !m ? 'Gemini' : m.replace(/^gemini-/i, 'Gemini ').replace(/-preview$/i, ' preview').replace(/-/g, ' ').replace(/\b(flash|pro|lite)\b/gi, s => s[0].toUpperCase() + s.slice(1));
+function sourcesLine(m) {
+  const names = [...new Set(m.tools || [])]; if (!names.length) return '';
+  return `<div class="srcs"><span class="srcs-k">Sources checked</span>${names.map(n => `<span class="src">${esc(toolLabel(n))}</span>`).join('')}</div>`;
+}
 function renderChat() {
   const box = $('#chatlog'); if (!box) return;
-  box.innerHTML = state.chat.filter(m => !(m.role === 'user' && m.content.startsWith('['))).map(m => `<div class="msg ${m.role}">${m.role === 'assistant' ? `${m.tools?.length ? `<div class="tools">🔧 used: ${esc([...new Set(m.tools)].join(', '))}</div>` : ''}${m.content ? md(m.content) : (m.busy ? `<i>Thinking… ${m.tools && m.tools.length ? 'reading ' + esc(m.tools.at(-1)) : ''}</i>` : '')}${!m.busy && m.secs != null ? `<div class="meta2">${m.model ? esc(m.model) + ' · ' : ''}${m.secs}s · ${(m.tools || []).length} data look-up${(m.tools || []).length === 1 ? '' : 's'}</div>` : ''}` : esc(m.content)}</div>`).join('') + state.pending.map(p => `<div class="prop"><b>${p.kind === 'task' ? 'Proposed task' : 'Proposed campaign change'}</b><div>${p.kind === 'task' ? `${esc(p.title)} · ${esc(p.owner)} · due ${esc(p.due)}` : `${esc(p.name)}: ${p.new_budget != null ? inr(p.old_budget) + ' → ' + inr(p.new_budget) : ''} ${p.new_status ? esc(p.old_status) + ' → ' + esc(p.new_status) : ''}`}</div><div class="sub">${esc(p.reason || '')}</div><button class="btn sm" data-pc="${esc(p.pid)}">Confirm</button> <button class="btn ghost sm" data-pd="${esc(p.pid)}">Dismiss</button></div>`).join('');
+  box.innerHTML = state.chat.filter(m => !(m.role === 'user' && m.content.startsWith('['))).map(m => `<div class="msg ${m.role}">${m.role === 'assistant' ? `${sourcesLine(m)}${m.content ? md(m.content) : (m.busy ? `<span class="busy">${m.tools && m.tools.length ? 'Reading ' + esc(toolLabel(m.tools.at(-1)).toLowerCase()) + '…' : 'Thinking…'}</span>` : '')}${!m.busy && m.secs != null ? `<div class="meta2">${esc(modelLabel(m.model))} · answered in ${m.secs}s</div>` : ''}` : esc(m.content)}</div>`).join('') + state.pending.map(p => `<div class="prop"><b>${p.kind === 'task' ? 'Proposed task' : 'Proposed campaign change'}</b><div>${p.kind === 'task' ? `${esc(p.title)} · ${esc(p.owner)} · due ${esc(p.due)}` : `${esc(p.name)}: ${p.new_budget != null ? inr(p.old_budget) + ' → ' + inr(p.new_budget) : ''} ${p.new_status ? esc(p.old_status) + ' → ' + esc(p.new_status) : ''}`}</div><div class="sub">${esc(p.reason || '')}</div><button class="btn sm" data-pc="${esc(p.pid)}">Confirm</button> <button class="btn ghost sm" data-pd="${esc(p.pid)}">Dismiss</button></div>`).join('');
   box.scrollTop = box.scrollHeight;
 }
 
