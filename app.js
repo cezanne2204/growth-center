@@ -316,16 +316,45 @@ function vData() {
 
 // ---------- AI analyst ----------
 let AI_ON = false;
-const SYS = () => `You are the AI growth analyst inside "Growth Center", the command centre for a college festival's attendee-growth campaign. Data: CampusFest 2025 (fictional, Asia/Kolkata, INR), history ${fmtD(EVENT.history_start)} to ${fmtD(EVENT.history_end)}, event ${fmtT(EVENT.starts)} to ${fmtT(EVENT.ends)}. There is also a 2026 plan for a Chennai fest (₹10L budget) in the plan tools.
-The dashboard is currently viewing the campaign as of ${asOfISO()}. Use that date unless the user names another.
-Definitions (the tools already apply them): duplicates removed by ID; only person_type "external" counts; a visitor is a distinct external person with a check-in that is both admitted and verified; registration status = latest status on or before the as-of date; spend is net of vendor credits; reach events are daily reported reach and are NOT unique people; targets = the target version in effect on the as-of date; walk-ins = verified visitors without a registration. Pre-event visitor forecast = confirmed × show-up assumption (2025 calibration 77%) ÷ (1 − walk-in share). Pacing bands (team rule): ≥105% ahead, 95–105% on track, 85–95% at risk, <85% off track, against a straight-line pace to the registration goal.
-Rules:
-- Use tools for every number. Never invent or estimate data you have not fetched. Show the key calculation in one line when you compute something.
-- Separate evidence (what the data shows) from assumptions or hypotheses (label them).
-- If the data cannot answer (e.g. demographics, colleges of attendees, ticket revenue, unique reach, why someone did not come, causal impact without a control group), say so plainly and say what data would be needed.
-- To create a task or change a 2026 campaign budget, call propose_task or propose_budget_change. These only create a proposal card; the user must click Confirm. Never say it is done until the user confirms.
-- Be concise: short paragraphs or bullets, INR with ₹, percentages with 1 decimal when useful.`;
+const SYS = () => `You are the AI growth analyst inside "Growth Center", the command centre for a college festival's attendee-growth campaign.
+Data: CampusFest 2025 (fictional, INR, Asia/Kolkata), campaign history ${fmtD(EVENT.history_start)} to ${fmtD(EVENT.history_end)}, fest ${fmtT(EVENT.starts)} to ${fmtT(EVENT.ends)}. There is also a 2026 plan for a Chennai fest with a ₹10L budget (plan tools).
+The dashboard is viewing the campaign as of ${asOfISO()}. Use that date unless the user names another.
+
+HOW TO WORK
+- Start with get_briefing: one call that returns targets, actuals, rates, pacing, every campaign's metrics and decision, and the last-7-days change. Only call other tools if the briefing does not contain what you need.
+- Every number must come from a tool result. Never invent or estimate data. When you compute something, show it in one plain line, e.g. "2,200 − 2,050 = 150 short".
+- Answer only the latest user message. If it is a greeting or small talk, reply in one short sentence and offer the four things you can do. Do not repeat earlier answers.
+- If the data cannot answer (colleges, demographics, revenue, unique reach, reasons people did not come, causal impact without a control group), say so in the first sentence and name the data that would be needed.
+- To create a task or change a 2026 budget, call propose_task or propose_budget_change. That only shows a Confirm card; never say it is done until the user confirms.
+
+DEFINITIONS (do not mix the bases)
+- Visitor = distinct external person with an admitted AND verified check-in. Walk-in = visitor with no registration.
+- Registrant show-up = registrants who attended ÷ all registrations (2025 final: 1,925 ÷ 2,800 = 68.8%).
+- Confirmed show-up = registrants who attended ÷ confirmed registrations (2025: 1,925 ÷ 2,500 = 77.0%). The 77% forecast assumption uses THIS base, so never compare it with 68.8%.
+- Pre-event forecast = confirmed × 77% ÷ (1 − walk-in share). Lead = identified external person first touched by a campaign. Reach events are daily reported reach, not unique people. Spend is net of vendor credits. Targets = version in effect on the date (launch plan, revised on 15 Mar).
+- Campaign decision rule: Scale if cost ≤ portfolio average and conversion ≥ average; Stop if cost ≥ 2× average or opt-outs ≥ 8%; otherwise Change. Pacing bands (team rule): ≥105% ahead, 95–105% on track, 85–95% at risk, <85% off track.
+
+ANSWER FORMAT
+- First line: the direct answer in one sentence with the key number.
+- Then at most 6 short bullets under the bold labels **Evidence**, **Assumption** (only if you assume something) and **What to do**.
+- Plain text only: use "-" bullets and **bold**. No headings (#), no tables, no LaTeX or $ signs. ₹ with Indian grouping, percentages to 1 decimal.
+- Keep it under 170 words unless the user asks for detail.`;
+function briefing(as_of) {
+  const t = as_of ? dayEnd(as_of) : T(); const S = snapshot(C, t, { event: EVENT, showRate: state.settings.showRate }); const P = pacing(S, t); const R = campaignMetrics(C, S, t);
+  const r1 = v => v == null ? null : Math.round(v * 1000) / 10; const rs = v => v == null ? null : Math.round(v);
+  return {
+    as_of: fmtD(t), event_started: S.event_started, target_version: S.target_version, targets: S.targets, actual: S.actual,
+    attainment_pct: Object.fromEntries(Object.entries(S.attainment).map(([k, v]) => [k, r1(v)])),
+    rates_pct: { lead_to_registration: r1(S.rates.lead_to_registration), confirmed_share_of_registrations: r1(S.rates.confirmed_share), registrant_show_up: r1(S.rates.registrant_show_up), confirmed_show_up: S.event_started ? r1(S.actual.registered_attended / Math.max(1, S.actual.confirmed)) : null },
+    forecast_visitors: S.forecast_visitors, forecast_basis: S.forecast_basis, status_mix: S.status_mix,
+    pacing: { expected_registrations_by_now: rs(P.expected), pct_of_plan: r1(P.ratio), status: P.band.label, rule_action: P.band.action || null },
+    portfolio: { cost_basis: R.portfolio.cost_basis, avg_cost: rs(R.portfolio.avg_cost), avg_conversion_pct: r1(R.portfolio.avg_conversion) },
+    campaigns: R.campaigns.map(m => ({ id: m.campaign_id, name: m.campaign, owner: m.owner, spend: m.spend, leads: m.leads, registrations: m.registrations, confirmed: m.confirmed, attended: m.attended, lead_to_reg_pct: r1(m.lead_to_reg), show_up_pct: r1(m.show_up), confirmed_rate_pct: r1(m.confirmed_rate), cost_per_attendee: rs(m.cost_per_attendee), cost_per_confirmed: rs(m.cost_per_confirmed), opt_out_pct: r1(m.opt_out_rate), decision: m.flag, reason: m.flag_reason, weakest_step: m.bottleneck })),
+    last_7_days_vs_previous_7: recentByCampaign(t).map(x => ({ campaign: x.name, regs_last_7: x.now, regs_prev_7: x.prev, change: x.delta })),
+  };
+}
 const TOOLS = () => [
+  { name: 'get_briefing', description: 'START HERE. One compact call with targets, actuals, attainment, funnel rates (with the right bases), forecast, pacing status, every campaign with its metrics, decision and weakest step, and the last-7-days change by campaign.', inputSchema: { type: 'object', properties: { as_of: { type: 'string', description: 'YYYY-MM-DD, default dashboard date' } } }, execute: ({ as_of } = {}) => briefing(as_of) },
   { name: 'get_overview', description: 'Targets in effect, actuals, attainment, funnel rates, registration status mix, forecast and pacing status at an as-of date.', inputSchema: { type: 'object', properties: { as_of: { type: 'string', description: 'YYYY-MM-DD, default dashboard date' } } }, execute: ({ as_of } = {}) => { const t = as_of ? dayEnd(as_of) : T(); const S = snapshot(C, t, { event: EVENT, showRate: state.settings.showRate }); const P = pacing(S, t); const { _regs, _regStatus, _visitors, _ext, _validCk, ...o } = S; return { ...o, pacing: { expected_registrations_by_now: Math.round(P.expected), ratio: P.ratio && +P.ratio.toFixed(3), status: P.band.label, rule_action: P.band.action || null } }; } },
   { name: 'get_campaign_metrics', description: 'Per-campaign 2025 metrics (spend, reach, leads, registrations, confirmed, attended, rates, costs, opt-outs) with scale/change/stop flag, reason and bottleneck.', inputSchema: { type: 'object', properties: { as_of: { type: 'string' }, campaign: { type: 'string', description: 'optional campaign name or id filter' } } }, execute: ({ as_of, campaign } = {}) => { const t = as_of ? dayEnd(as_of) : T(); const S = snapshot(C, t, { event: EVENT }); const R = campaignMetrics(C, S, t); if (campaign) R.campaigns = R.campaigns.filter(m => (m.campaign + m.campaign_id).toLowerCase().includes(campaign.toLowerCase())); R.campaigns = R.campaigns.map(m => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, typeof v === 'number' ? +v.toFixed(4) : v]))); return R; } },
   { name: 'get_recent_changes', description: 'New registrations and spend by campaign in the last 7 days vs the 7 days before the as-of date: what is driving change.', inputSchema: { type: 'object', properties: { as_of: { type: 'string' } } }, execute: ({ as_of } = {}) => recentByCampaign(as_of ? dayEnd(as_of) : T()) },
@@ -356,7 +385,7 @@ async function callGemini(body) {
 async function ask(text) {
   if (!text.trim()) return;
   if (!state.aiOpen) { state.aiOpen = true; render(); }
-  state.chat.push({ role: 'user', content: text }); const msg = { role: 'assistant', content: '', tools: [], busy: true }; state.chat.push(msg); renderChat();
+  state.chat.push({ role: 'user', content: text }); const msg = { role: 'assistant', content: '', tools: [], busy: true, t0: Date.now() }; state.chat.push(msg); renderChat();
   if (!AI_ON) { msg.content = 'The AI analyst is not switched on yet: add GEMINI_API_KEY in the Vercel project settings (see the README). Every dashboard page still works without it.'; msg.busy = false; renderChat(); return; }
   let hist = state.chat.filter(m => m !== msg && m.content).slice(-14).map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', text: m.content }));
   while (hist.length && hist[0].role !== 'user') hist.shift();
@@ -364,7 +393,7 @@ async function ask(text) {
   const tools = TOOLS(); const decls = toolDecls(tools);
   try {
     for (let step = 0; step < 8; step++) {
-      const r = await callGemini({ system: SYS(), contents, tools: decls });
+      const r = await callGemini({ system: SYS(), contents, tools: decls }); msg.model = r.model;
       const content = r.content && r.content.parts ? r.content : { role: 'model', parts: [{ text: '' }] }; content.role = 'model'; contents.push(content);
       const calls = content.parts.filter(p => p.functionCall);
       const txt = content.parts.filter(p => p.text && !p.thought).map(p => p.text).join('');
@@ -382,7 +411,7 @@ async function ask(text) {
     }
     if (!msg.content) msg.content = 'I could not produce an answer. Try rephrasing the question.';
   } catch (e) { msg.content = e.status === 429 ? 'The free Gemini quota is used up for the moment. Wait a minute and try again.' : 'The AI request failed: ' + e.message; }
-  msg.busy = false; renderChat();
+  msg.secs = Math.round((Date.now() - msg.t0) / 1000); msg.busy = false; renderChat();
 }
 async function confirmPending(pid, ok) {
   const p = state.pending.find(x => x.pid === pid); if (!p) return; state.pending = state.pending.filter(x => x.pid !== pid);
@@ -391,10 +420,27 @@ async function confirmPending(pid, ok) {
   else state.chat.push({ role: 'user', content: `[I dismissed the proposal${p.title ? ' "' + p.title + '"' : ''}.]` });
   renderChat(); render();
 }
-function md(s) { return esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^\s*[-•]\s+(.*)$/gm, '<li>$1</li>').replace(/(<li>.*<\/li>\n?)+/g, m => '<ul>' + m + '</ul>').replace(/\n/g, '<br>'); }
+function md(s) {
+  let t = String(s || '')
+    .replace(/\$+([^$]*)\$+/g, (m, x) => x.replace(/\\text\{([^}]*)\}/g, '$1').replace(/\\%/g, '%').replace(/\\times/g, '×').replace(/\\div/g, '÷').replace(/\\approx/g, '≈').replace(/\\[a-z]+/g, '').replace(/[{}]/g, ''))
+    .replace(/^-{3,}\s*$/gm, '');
+  const lines = esc(t).split('\n'); let html = '', list = null;
+  const inline = x => x.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<i>$2</i>').replace(/`([^`]+)`/g, '<code>$1</code>');
+  const close = () => { if (list) { html += `</${list}>`; list = null; } };
+  for (const raw of lines) {
+    const line = raw.replace(/\s+$/, '');
+    let m;
+    if ((m = line.match(/^\s*#{1,6}\s+(.*)$/))) { close(); html += `<div class="mh">${inline(m[1])}</div>`; }
+    else if ((m = line.match(/^\s*[-*•]\s+(.*)$/))) { if (list !== 'ul') { close(); html += '<ul>'; list = 'ul'; } html += `<li>${inline(m[1])}</li>`; }
+    else if ((m = line.match(/^\s*\d+[.)]\s+(.*)$/))) { if (list !== 'ol') { close(); html += '<ol>'; list = 'ol'; } html += `<li>${inline(m[1])}</li>`; }
+    else if (!line.trim()) { close(); html += '<div class="gap"></div>'; }
+    else { close(); html += `<div>${inline(line)}</div>`; }
+  }
+  close(); return html;
+}
 function renderChat() {
   const box = $('#chatlog'); if (!box) return;
-  box.innerHTML = state.chat.filter(m => !(m.role === 'user' && m.content.startsWith('['))).map(m => `<div class="msg ${m.role}">${m.role === 'assistant' ? `${m.tools?.length ? `<div class="tools">🔧 used: ${esc([...new Set(m.tools)].join(', '))}</div>` : ''}${m.content ? md(m.content) : (m.busy ? '<i>Thinking…</i>' : '')}` : esc(m.content)}</div>`).join('') + state.pending.map(p => `<div class="prop"><b>${p.kind === 'task' ? 'Proposed task' : 'Proposed campaign change'}</b><div>${p.kind === 'task' ? `${esc(p.title)} · ${esc(p.owner)} · due ${esc(p.due)}` : `${esc(p.name)}: ${p.new_budget != null ? inr(p.old_budget) + ' → ' + inr(p.new_budget) : ''} ${p.new_status ? esc(p.old_status) + ' → ' + esc(p.new_status) : ''}`}</div><div class="sub">${esc(p.reason || '')}</div><button class="btn sm" data-pc="${esc(p.pid)}">Confirm</button> <button class="btn ghost sm" data-pd="${esc(p.pid)}">Dismiss</button></div>`).join('');
+  box.innerHTML = state.chat.filter(m => !(m.role === 'user' && m.content.startsWith('['))).map(m => `<div class="msg ${m.role}">${m.role === 'assistant' ? `${m.tools?.length ? `<div class="tools">🔧 used: ${esc([...new Set(m.tools)].join(', '))}</div>` : ''}${m.content ? md(m.content) : (m.busy ? `<i>Thinking… ${m.tools && m.tools.length ? 'reading ' + esc(m.tools.at(-1)) : ''}</i>` : '')}${!m.busy && m.secs != null ? `<div class="meta2">${m.model ? esc(m.model) + ' · ' : ''}${m.secs}s · ${(m.tools || []).length} data look-up${(m.tools || []).length === 1 ? '' : 's'}</div>` : ''}` : esc(m.content)}</div>`).join('') + state.pending.map(p => `<div class="prop"><b>${p.kind === 'task' ? 'Proposed task' : 'Proposed campaign change'}</b><div>${p.kind === 'task' ? `${esc(p.title)} · ${esc(p.owner)} · due ${esc(p.due)}` : `${esc(p.name)}: ${p.new_budget != null ? inr(p.old_budget) + ' → ' + inr(p.new_budget) : ''} ${p.new_status ? esc(p.old_status) + ' → ' + esc(p.new_status) : ''}`}</div><div class="sub">${esc(p.reason || '')}</div><button class="btn sm" data-pc="${esc(p.pid)}">Confirm</button> <button class="btn ghost sm" data-pd="${esc(p.pid)}">Dismiss</button></div>`).join('');
   box.scrollTop = box.scrollHeight;
 }
 

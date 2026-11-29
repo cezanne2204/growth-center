@@ -18,23 +18,24 @@ export default async function handler(req, res) {
   const gem = m => `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`;
   const vtx = m => `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(m)}:generateContent`;
   const hosts = [gem, vtx];
+  const started = Date.now();
+  const payload = (thinking) => JSON.stringify({
+    systemInstruction: system ? { parts: [{ text: String(system) }] } : undefined,
+    contents,
+    tools: Array.isArray(tools) && tools.length ? [{ functionDeclarations: tools }] : undefined,
+    // Low thinking keeps answers fast; the tools do the heavy lifting.
+    generationConfig: { temperature: 0.2, maxOutputTokens: 1500, ...(thinking ? { thinkingConfig: { thinkingLevel: 'low' } } : {}) },
+  });
   let last = { status: 502, error: 'No model answered' };
   for (const host of hosts) for (const model of models) {
     try {
-      const r = await fetch(host(model), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify({
-          systemInstruction: system ? { parts: [{ text: String(system) }] } : undefined,
-          contents,
-          tools: Array.isArray(tools) && tools.length ? [{ functionDeclarations: tools }] : undefined,
-          generationConfig: { temperature: 0.2 },
-        }),
-      });
-      const j = await r.json().catch(() => ({}));
+      const call = thinking => fetch(host(model), { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: payload(thinking) });
+      let r = await call(true);
+      let j = await r.json().catch(() => ({}));
+      if (r.status === 400 && /thinking/i.test((j.error && j.error.message) || '')) { r = await call(false); j = await r.json().catch(() => ({})); }
       if (r.ok) {
         const cand = (j.candidates || [])[0] || {};
-        return res.status(200).json({ model, content: cand.content || { role: 'model', parts: [{ text: '' }] }, finishReason: cand.finishReason || null });
+        return res.status(200).json({ model, ms: Date.now() - started, content: cand.content || { role: 'model', parts: [{ text: '' }] }, finishReason: cand.finishReason || null });
       }
       last = { status: r.status, error: (j.error && j.error.message) || `Gemini returned ${r.status}`, model };
       // Key not accepted by this service (wrong key type, API not enabled, no permission): try the other service.
