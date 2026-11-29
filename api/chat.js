@@ -13,10 +13,11 @@ export default async function handler(req, res) {
   if (!Array.isArray(contents) || contents.length === 0 || contents.length > 80) return res.status(400).json({ error: 'Bad request: contents' });
 
   const models = [...new Set([process.env.GEMINI_MODEL, ...FALLBACK_MODELS].filter(Boolean))];
-  // AI Studio keys (usually "AIza...") use the Gemini API; Vertex AI express keys ("AQ....") use Vertex AI.
+  // AI Studio keys (new "AQ." auth keys and older "AIza" keys) use the Gemini API.
+  // Vertex AI is only a fallback for keys made in Google Cloud for Vertex.
   const gem = m => `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`;
   const vtx = m => `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(m)}:generateContent`;
-  const hosts = key.startsWith('AQ.') ? [vtx, gem] : [gem, vtx];
+  const hosts = [gem, vtx];
   let last = { status: 502, error: 'No model answered' };
   for (const host of hosts) for (const model of models) {
     try {
@@ -45,7 +46,7 @@ export default async function handler(req, res) {
     }
   }
   if (/has not been used|is disabled|API key not valid|API_KEY_INVALID|PERMISSION_DENIED/i.test(last.error || '')) {
-    last.error = 'The Gemini key was not accepted. Create a key at aistudio.google.com (Get API key → Create API key; it starts with "AIza"), put it in Vercel as GEMINI_API_KEY and redeploy. Details: ' + last.error;
+    last.error = 'The Gemini key was not accepted. Create a key at aistudio.google.com (Get API key → Create API key), put it in Vercel as GEMINI_API_KEY and redeploy. Details: ' + last.error;
   }
   return res.status(last.status === 429 ? 429 : 502).json(last);
 }
