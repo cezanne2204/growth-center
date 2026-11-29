@@ -1,0 +1,8 @@
+{
+  "name": "growth-center",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Attendee-growth command centre: dashboard, campaign and task manager, and a Gemini AI analyst",
+  "engines": { "node": ">=18" }
+}
