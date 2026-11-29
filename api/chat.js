@@ -36,13 +36,16 @@ export default async function handler(req, res) {
         return res.status(200).json({ model, content: cand.content || { role: 'model', parts: [{ text: '' }] }, finishReason: cand.finishReason || null });
       }
       last = { status: r.status, error: (j.error && j.error.message) || `Gemini returned ${r.status}`, model };
-      // Wrong key type for this service: try the other service.
-      if ([400, 401, 403].includes(r.status) && /api key|API_KEY|permission|unauth/i.test(last.error)) break;
+      // Key not accepted by this service (wrong key type, API not enabled, no permission): try the other service.
+      if ([400, 401, 403].includes(r.status)) break;
       // Any other error except missing, overloaded or out of quota: stop.
       if (![404, 429, 500, 503].includes(r.status)) return res.status(502).json(last);
     } catch (e) {
       last = { status: 502, error: e.message, model };
     }
+  }
+  if (/has not been used|is disabled|API key not valid|API_KEY_INVALID|PERMISSION_DENIED/i.test(last.error || '')) {
+    last.error = 'The Gemini key was not accepted. Create a key at aistudio.google.com (Get API key → Create API key; it starts with "AIza"), put it in Vercel as GEMINI_API_KEY and redeploy. Details: ' + last.error;
   }
   return res.status(last.status === 429 ? 429 : 502).json(last);
 }
